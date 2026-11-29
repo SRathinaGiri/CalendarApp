@@ -881,6 +881,19 @@
         </div>
         <div class="modal-body sms-inbox-body">
           <button type="button" id="smsClipboardBtn" class="btn-primary sms-clipboard-btn"><i class="fa-solid fa-clipboard"></i> Paste copied SMS</button>
+          <button type="button" id="smsImportBtn" class="btn-secondary sms-import-btn" title="Backup made with the SMS Import / Export app (messages-…zip, messages.ndjson or .json)"><i class="fa-solid fa-file-import"></i> Import SMS backup (.zip)</button>
+          <input type="file" id="smsImportFile" accept=".zip,.ndjson,.json,application/zip,application/json,application/x-ndjson,application/octet-stream" hidden>
+          <div id="smsImportPanel" class="sms-import-panel hidden" role="group" aria-labelledby="smsImportInfo">
+            <p id="smsImportInfo" class="sms-import-info"></p>
+            <div class="sms-import-range">
+              <label>From <input type="date" id="smsImportFrom"></label>
+              <label>To <input type="date" id="smsImportTo"></label>
+            </div>
+            <div class="sms-import-actions">
+              <button type="button" id="smsImportCancelBtn" class="btn-secondary btn-sm">Cancel</button>
+              <button type="button" id="smsImportGoBtn" class="btn-primary btn-sm"><i class="fa-solid fa-file-import"></i> <span>Import</span></button>
+            </div>
+          </div>
           <p class="sms-inbox-help">In your SMS app: long-press a bank message → <b>Copy</b> (select several to copy them together), then tap <b>Paste copied SMS</b>. Pick the bank account and the party once; similar messages fill in by themselves.</p>
           <details class="sms-paste-box">
             <summary><i class="fa-solid fa-keyboard"></i> Type or paste by hand</summary>

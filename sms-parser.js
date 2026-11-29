@@ -146,14 +146,14 @@
     const stop = '(?=\\s+(?:on|ref|refno|via|upi|avl|a\\/c|ac|for|is|has|not|if|thru|through|using|with|dated|at)\\b|\\s*[.;,(]|\\s+-|$)';
     const words = direction === 'receipt'
       ? ['from', 'by', 'received from']
-      : ['trf to', 'transferred to', 'paid to', 'at', 'to', 'info[:\\s]', 'towards'];
+      : ['trf to', 'transferred to', 'paid to', 'at', 'to', 'info[:\\s]', 'towards', 'on'];
     for (const w of words) {
       const re = new RegExp('\\b' + w + '\\s*([A-Za-z0-9][A-Za-z0-9 &.\'-]{1,40}?)' + stop, 'gi');
       let m;
       while ((m = re.exec(t))) {
         const cand = cleanParty(m[1]);
         if (cand.length < 2 || NOT_A_PARTY.test(cand) || /^\d+$/.test(cand) || /^(?:rs\.?|inr|₹)\s*\d|^(?:rs|inr)$/i.test(cand)) continue;
-        if (/^\d{1,2}[-/]/.test(cand)) continue; // a date
+        if (/^\d/.test(cand) || /^date\b/i.test(cand)) continue; // a date, e.g. "on 26-11-26" / "on date 26Nov26"
         return cand;
       }
     }
@@ -192,7 +192,54 @@
     return [whole];
   }
 
-  const api = { parseBankSms, isOtpMessage, splitSharedText };
+  // A bank / UPI / card transaction alert, as opposed to an OTP or a promotion ("Get Rs 500 cashback!"):
+  // amount + direction, plus the user's account/card number or a transaction reference.
+  function looksLikeBankTransaction(text, receivedYmd) {
+    if (!text || isOtpMessage(text)) return false;
+    const p = parseBankSms(text, receivedYmd);
+    return p.readable && !!(p.acctLast4 || p.ref);
+  }
+
+  // Message records from an "SMS Import / Export" backup (github.com/tmo1/sms-ie: messages.ndjson,
+  // Android SMS columns). Keeps received SMS (type 1) that look like bank transactions.
+  // Returns { total, sms, items: [{ text, at, sender }] } with at = the SMS timestamp in ms.
+  function extractBankSmsFromBackup(records) {
+    const out = { total: 0, sms: 0, items: [] };
+    for (const r of records || []) {
+      out.total++;
+      if (!r || typeof r !== 'object' || r.__parts || typeof r.body !== 'string') continue; // MMS or empty
+      out.sms++;
+      if (String(r.type) !== '1') continue; // 1 = received; 2 = sent
+      let at = Number(r.date);
+      if (!isFinite(at) || at <= 0) at = Date.now();
+      if (at < 1e11) at *= 1000; // seconds, not milliseconds
+      const d = new Date(at);
+      const ymdStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const text = r.body.trim();
+      if (!looksLikeBankTransaction(text, ymdStr)) continue;
+      out.items.push({ text, at, sender: String(r.address || '').trim() });
+    }
+    out.items.sort((a, b) => a.at - b.at);
+    return out;
+  }
+
+  // messages.ndjson: one JSON object per line. Also accepts the older single-JSON-array export.
+  function parseBackupJson(text) {
+    const t = String(text || '').trim();
+    if (!t) return [];
+    if (t[0] === '[') {
+      try { const arr = JSON.parse(t); return Array.isArray(arr) ? arr : []; } catch (e) { /* fall through */ }
+    }
+    const recs = [];
+    for (const line of t.split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l) continue;
+      try { recs.push(JSON.parse(l)); } catch (e) { /* skip a damaged line */ }
+    }
+    return recs;
+  }
+
+  const api = { parseBankSms, isOtpMessage, splitSharedText, looksLikeBankTransaction, extractBankSmsFromBackup, parseBackupJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SmsParser = api;
 })(typeof window !== 'undefined' ? window : globalThis);

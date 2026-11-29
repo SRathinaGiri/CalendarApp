@@ -131,7 +131,7 @@ function dismissToast(toastEl) {
 }
 
 // Register Service Worker for Offline PWA & Lifecycle Management
-const APP_VERSION = 'v1.13.2';
+const APP_VERSION = 'v1.14.0';
 let deferredInstallPrompt = null;
 let swRegistration = null;
 let updateWaiting = false;
@@ -6185,6 +6185,10 @@ function ensureSmsInboxSchema() {
       PRIMARY KEY (kind, rule_key)
     );
   `);
+  try {
+    const cols = db.exec("PRAGMA table_info(sms_inbox)")[0].values.map(v => v[1]);
+    if (!cols.includes('sender')) db.run("ALTER TABLE sms_inbox ADD COLUMN sender TEXT");
+  } catch (e) {}
 }
 
 function smsPartyKey(party) {
@@ -6234,16 +6238,16 @@ async function smsInboxIntake(items) {
       if (SmsParser.isOtpMessage(text)) { out.otp++; continue; }
       const p = SmsParser.parseBankSms(text, receivedYmd);
       const dup = db.exec(
-        "SELECT 1 FROM sms_inbox WHERE (? != '' AND ref = ?) OR (status = 'pending' AND raw_text = ?) LIMIT 1",
+        "SELECT 1 FROM sms_inbox WHERE (? != '' AND ref = ?) OR raw_text = ? LIMIT 1",
         [p.ref, p.ref, text]);
       if (dup.length && dup[0].values.length) { out.duplicate++; continue; }
       const id = 'sms_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       db.run(`INSERT INTO sms_inbox (id, received_at, raw_text, txn_date, direction, amount, acct_last4, party, ref,
-                bank_account, party_account, status, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+                bank_account, party_account, status, sender, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
         [id, receivedAt.toISOString(), text, p.date || receivedYmd, p.direction || '', p.amount || 0,
          p.acctLast4 || '', p.party || '', p.ref || '',
-         smsGetRule('acct', p.acctLast4), smsGetRule('party', smsPartyKey(p.party)), nowIso, nowIso]);
+         smsGetRule('acct', p.acctLast4), smsGetRule('party', smsPartyKey(p.party)), item.sender || '', nowIso, nowIso]);
       out.added++;
     }
   }
@@ -6479,7 +6483,7 @@ function buildSmsArchiveCard(it) {
 
   const meta = document.createElement('div');
   meta.className = 'sms-card-meta';
-  meta.textContent = [it.acct_last4 ? `A/c ··${it.acct_last4}` : '', it.party, it.ref ? `Ref ${it.ref}` : ''].filter(Boolean).join(' · ');
+  meta.textContent = [it.sender || '', it.acct_last4 ? `A/c ··${it.acct_last4}` : '', it.party, it.ref ? `Ref ${it.ref}` : ''].filter(Boolean).join(' · ');
 
   card.append(head);
   if (meta.textContent) card.append(meta);
@@ -6571,6 +6575,7 @@ function renderSmsInbox() {
     const meta = document.createElement('div');
     meta.className = 'sms-card-meta';
     const metaBits = [];
+    if (it.sender) metaBits.push(it.sender);
     if (it.acct_last4) metaBits.push(`A/c ··${it.acct_last4}`);
     if (it.party) metaBits.push(it.party);
     if (it.ref) metaBits.push(`Ref ${it.ref}`);
@@ -6734,7 +6739,103 @@ async function pasteSmsFromClipboard() {
   }
 }
 
+// ---- Import an "SMS Import / Export" backup (github.com/tmo1/sms-ie) ----
+let smsBackupCandidates = null; // { total, sms, items } from the chosen file
+
+async function readSmsBackupFile(file) {
+  const name = (file.name || '').toLowerCase();
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const isZip = head[0] === 0x50 && head[1] === 0x4b; // "PK"
+  if (isZip || name.endsWith('.zip')) {
+    if (typeof JSZip === 'undefined') throw new Error('ZIP support is not loaded.');
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    // Only the message list is read; MMS attachments in data/ are skipped.
+    const entry = zip.file('messages.ndjson') ||
+      zip.file(/(^|\/)messages\.ndjson$/i)[0] || zip.file(/\.ndjson$/i)[0] || zip.file(/\.json$/i)[0];
+    if (!entry) throw new Error('No messages.ndjson inside this ZIP. Is it an SMS Import / Export backup?');
+    return SmsParser.parseBackupJson(await entry.async('string'));
+  }
+  return SmsParser.parseBackupJson(await file.text());
+}
+
+function smsBackupInRange() {
+  if (!smsBackupCandidates) return [];
+  const from = document.getElementById('smsImportFrom').value;
+  const to = document.getElementById('smsImportTo').value;
+  return smsBackupCandidates.items.filter(it => {
+    const d = formatDateYMD(new Date(it.at));
+    return (!from || d >= from) && (!to || d <= to);
+  });
+}
+
+function updateSmsImportCount() {
+  const n = smsBackupInRange().length;
+  const btn = document.getElementById('smsImportGoBtn');
+  btn.disabled = !n;
+  btn.querySelector('span').textContent = n ? `Import ${n} message${n > 1 ? 's' : ''}` : 'Nothing in this range';
+}
+
+function closeSmsImportPanel() {
+  smsBackupCandidates = null;
+  document.getElementById('smsImportPanel').classList.add('hidden');
+  document.getElementById('smsImportFile').value = '';
+}
+
+async function handleSmsBackupFile(file) {
+  if (!file) return;
+  if (!smsInboxCanSave()) { showToast('⚠ Unlock the app to import.', 'warning', 3500); return; }
+  const panel = document.getElementById('smsImportPanel');
+  const info = document.getElementById('smsImportInfo');
+  try {
+    showToast('Reading ' + file.name + '…', 'info', 2000);
+    const recs = await readSmsBackupFile(file);
+    const found = SmsParser.extractBankSmsFromBackup(recs);
+    if (!found.sms) throw new Error('No SMS messages found in this file.');
+    smsBackupCandidates = found;
+    const items = found.items;
+    const first = items.length ? formatDateYMD(new Date(items[0].at)) : '';
+    const last = items.length ? formatDateYMD(new Date(items[items.length - 1].at)) : '';
+    info.textContent = `${found.sms.toLocaleString('en-IN')} SMS in the backup; ${items.length.toLocaleString('en-IN')} look like bank / UPI / card transactions` +
+      (items.length ? ` (${formatDateIndian(new Date(items[0].at))} to ${formatDateIndian(new Date(items[items.length - 1].at))}).` : '.') +
+      ' OTPs, offers and sent messages are left out. Messages already in the inbox are skipped.';
+    const fromEl = document.getElementById('smsImportFrom');
+    const toEl = document.getElementById('smsImportTo');
+    fromEl.value = first; toEl.value = last;
+    fromEl.min = toEl.min = first; fromEl.max = toEl.max = last;
+    panel.classList.remove('hidden');
+    updateSmsImportCount();
+  } catch (err) {
+    closeSmsImportPanel();
+    showToast('❌ Could not read the backup: ' + err.message, 'error', 6000);
+  }
+}
+
+async function importSmsBackupRange() {
+  const items = smsBackupInRange();
+  if (!items.length) return;
+  const btn = document.getElementById('smsImportGoBtn');
+  btn.disabled = true;
+  try {
+    const r = await smsInboxIntake(items);
+    closeSmsImportPanel();
+    smsInboxFilter = 'pending';
+    renderSmsInbox();
+    const bits = [`✓ Imported ${r.added}`];
+    if (r.duplicate) bits.push(`${r.duplicate} already in the inbox`);
+    showToast(bits.join(' · '), 'success', 5000);
+  } catch (err) {
+    btn.disabled = false;
+    showToast('❌ Import failed: ' + err.message, 'error', 6000);
+  }
+}
+
 function initSmsInboxUi() {
+  document.getElementById('smsImportBtn')?.addEventListener('click', () => document.getElementById('smsImportFile').click());
+  document.getElementById('smsImportFile')?.addEventListener('change', (e) => handleSmsBackupFile(e.target.files && e.target.files[0]));
+  document.getElementById('smsImportFrom')?.addEventListener('change', updateSmsImportCount);
+  document.getElementById('smsImportTo')?.addEventListener('change', updateSmsImportCount);
+  document.getElementById('smsImportGoBtn')?.addEventListener('click', importSmsBackupRange);
+  document.getElementById('smsImportCancelBtn')?.addEventListener('click', closeSmsImportPanel);
   document.getElementById('smsClipboardBtn')?.addEventListener('click', pasteSmsFromClipboard);
   document.getElementById('closeSmsInboxBtn')?.addEventListener('click', closeSmsInboxModal);
   document.getElementById('smsPostAllBtn')?.addEventListener('click', () => postSmsInboxItems(null));

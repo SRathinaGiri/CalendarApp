@@ -2,7 +2,7 @@
 // Sample texts are synthetic (made-up names, numbers and references) in each bank's usual layout.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { parseBankSms, isOtpMessage, splitSharedText } = require('../sms-parser.js');
+const { parseBankSms, isOtpMessage, splitSharedText, extractBankSmsFromBackup, parseBackupJson } = require('../sms-parser.js');
 
 const R = '2026-11-27'; // date the text was shared
 let failed = 0;
@@ -48,7 +48,11 @@ check('Kotak UPI sent',
 
 check('Credit card spend (balance ignored)',
   'INR 2,499.00 spent using ICICI Bank Card XX4321 on 25-Nov-26 on AMAZON. Avl Limit: INR 1,45,000.00. If not you, call 1800 2662/SMS BLOCK 4321 to 9215676766',
-  { direction: 'payment', amount: 2499, date: '2026-11-25', acctLast4: '4321' });
+  { direction: 'payment', amount: 2499, date: '2026-11-25', acctLast4: '4321', party: 'AMAZON' });
+
+check('Card spend without date, merchant after "on"',
+  'INR 2,499.00 spent using ICICI Bank Card XX4321 on AMAZON. Avl Limit: INR 1,45,000.00',
+  { direction: 'payment', amount: 2499, acctLast4: '4321', party: 'AMAZON' });
 
 check('Debit with available balance after',
   'Rs 1,000.00 withdrawn at ATM from A/c XX1111 on 26/11/2026. Avl Bal Rs 23,456.78',
@@ -94,6 +98,26 @@ const perLine = splitSharedText('Rs.60 paid to a@ybl from A/c XX1234 on 26-11-26
 if (perLine.length !== 2) { failed++; console.error(`✗ split per line: expected 2, got ${perLine.length}`); } else console.log('✓ split 2 messages copied one per line');
 const hdfc = splitSharedText('Sent Rs.1,250.00\nFrom HDFC Bank A/C *5678\nTo swiggy@icici\nOn 26/11/26\nRef 433011112222');
 if (hdfc.length !== 1) { failed++; console.error(`✗ multi-line HDFC alert split into ${hdfc.length}`); } else console.log('✓ multi-line HDFC alert stays whole');
+
+// SMS Import/Export backup (messages.ndjson): keep received bank transactions only.
+const ms = Date.parse('2026-11-20T10:30:00+05:30');
+const ndjson = [
+  { _id: '1', address: 'VM-SBIUPI', body: 'Dear UPI user A/C X1234 debited by 250.0 on date 20Nov26 trf to RAMESH Refno 433012345678. -SBI', date: String(ms), type: '1' },
+  { _id: '2', address: 'AD-HDFCBK', body: '123456 is your OTP for txn of Rs 2,000 at AMAZON.', date: String(ms), type: '1' },
+  { _id: '3', address: 'VK-OFFERS', body: 'Get Rs 500 cashback on your first order! Shop now.', date: String(ms), type: '1' },
+  { _id: '4', address: '+919800000000', body: 'Sent you Rs 200 for lunch', date: String(ms), type: '2' },
+  { _id: '5', address: 'JD-ICICIT', body: 'INR 2,499.00 spent using ICICI Bank Card XX4321 on AMAZON. Avl Limit: INR 1,45,000.00', date: String(ms), type: 1 },
+  { _id: '6', __parts: [], __sender_address: {} },
+].map(o => JSON.stringify(o)).join('\n') + '\nnot json\n';
+const recs = parseBackupJson(ndjson);
+const ex = extractBankSmsFromBackup(recs);
+const exOk = recs.length === 6 && ex.sms === 5 && ex.items.length === 2 && ex.items[0].sender === 'VM-SBIUPI' && ex.items[1].at === ms;
+if (!exOk) { failed++; console.error('✗ backup extract', JSON.stringify({ n: recs.length, sms: ex.sms, items: ex.items })); }
+else console.log('✓ backup: 2 bank alerts kept (OTP, promotion, sent SMS and MMS skipped)');
+const card = parseBankSms(ex.items[1].text, '2026-11-20');
+if (card.date !== '2026-11-20' || card.dateFromText) { failed++; console.error('✗ backup date fallback', card.date); } else console.log('✓ backup: SMS without a date uses its received date');
+const old = parseBackupJson(JSON.stringify([{ address: 'VM-SBIUPI', body: 'x', type: '1' }]));
+if (old.length !== 1) { failed++; console.error('✗ old JSON array format'); } else console.log('✓ backup: older single-JSON export read');
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nAll SMS parser checks passed');

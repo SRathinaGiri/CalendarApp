@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Versions follow the in-app version (`APP_VERSION` in `app.js`, `CACHE_NAME` in `sw.js`).
 
+## v1.14.0 — 2026-11-29
+
+### Import bank SMS from an SMS Import / Export backup
+- SMS inbox → **Import SMS backup (.zip)** reads a backup made with the open-source **SMS Import / Export** app (github.com/tmo1/sms-ie): the `messages-YYYY-MM-DD.zip`, the `messages.ndjson` inside it, or a pre-2.0 `.json` export. Only the message list is read; MMS attachments are skipped.
+- Keeps **received** SMS that look like bank / UPI / card **transactions**: amount + debit/credit + your account/card number or a reference. OTPs, offers and sent messages are left out.
+- Shows how many were found and their date span; pick **From / To** dates and import. Each message's own received time is used when the text has no date.
+- Messages already in the inbox (same reference or same text, whatever their status) are skipped, so a later backup covering the same period can be imported safely.
+- The sender ID (e.g. VM-SBIUPI) is now kept and shown on each message.
+- Parser: card spends now pick up the merchant after "on" (e.g. "…Card XX4321 on AMAZON").
+
 ## v1.13.2 — 2026-11-27
 
 ### SMS inbox keeps every message
