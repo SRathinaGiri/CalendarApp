@@ -31,8 +31,18 @@ public class ShareInboxPlugin extends Plugin {
     private static final int MAX_ITEMS = 500;
     private static final int MAX_CHARS = 20000;
 
+    /** Action of the "Paste bank SMS" app-icon shortcut (res/xml/shortcuts.xml). */
+    static final String ACTION_PASTE_SMS = "com.srathinagiri.calendar.PASTE_SMS";
+
     @Override
     protected void handleOnNewIntent(Intent intent) {
+        if (intent != null && ACTION_PASTE_SMS.equals(intent.getAction())) {
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+            intent.setAction(Intent.ACTION_MAIN); // handled once
+            // Retained until the web app listens, so a cold start from the shortcut still gets it.
+            notifyListeners("pasteSms", new JSObject(), true);
+            return;
+        }
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         // Reopening the app from Recents re-delivers the original share; don't queue it twice.
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;

@@ -5,4 +5,6 @@
     <string name="package_name">com.srathinagiri.calendar</string>
     <string name="custom_url_scheme">com.srathinagiri.calendar</string>
     <string name="share_label">Calendar: SMS inbox</string>
+    <string name="shortcut_paste_sms_short">Paste bank SMS</string>
+    <string name="shortcut_paste_sms_long">Paste copied bank SMS</string>
 </resources>

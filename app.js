@@ -131,7 +131,7 @@ function dismissToast(toastEl) {
 }
 
 // Register Service Worker for Offline PWA & Lifecycle Management
-const APP_VERSION = 'v1.14.0';
+const APP_VERSION = 'v1.15.0';
 let deferredInstallPrompt = null;
 let swRegistration = null;
 let updateWaiting = false;
@@ -3545,7 +3545,11 @@ async function runPostUnlockIntegrityCheck() {
 // Everything that should happen in the background after any successful unlock.
 function afterUnlockBackgroundTasks() {
   // Text shared to the app while it was locked waits in the native queue until now.
-  setTimeout(() => { refreshSmsInboxBadges(); drainNativeShareInbox(); }, 300);
+  setTimeout(async () => {
+    refreshSmsInboxBadges();
+    await drainNativeShareInbox();
+    if (smsPasteAfterUnlock) openSmsInboxAndPaste();
+  }, 300);
   const key = currentEncryptionKey;
   if (!key) return;
   setTimeout(async () => {
@@ -6188,6 +6192,7 @@ function ensureSmsInboxSchema() {
   try {
     const cols = db.exec("PRAGMA table_info(sms_inbox)")[0].values.map(v => v[1]);
     if (!cols.includes('sender')) db.run("ALTER TABLE sms_inbox ADD COLUMN sender TEXT");
+    if (!cols.includes('narration')) db.run("ALTER TABLE sms_inbox ADD COLUMN narration TEXT");
   } catch (e) {}
 }
 
@@ -6292,10 +6297,26 @@ async function drainNativeShareInbox() {
   }
 }
 
+let smsPasteAfterUnlock = false;
+
+// Finance screen button and the Android app-icon shortcut: open the inbox and paste the copied SMS.
+function openSmsInboxAndPaste() {
+  if (!smsInboxCanSave()) {
+    smsPasteAfterUnlock = true;
+    showToast('Unlock to paste the copied SMS.', 'info', 3500);
+    return;
+  }
+  smsPasteAfterUnlock = false;
+  openSmsInboxModal();
+  // Android lets an app read the clipboard only while it has focus: give the window a moment.
+  setTimeout(pasteSmsFromClipboard, 350);
+}
+
 function initNativeShareInbox() {
   const plugin = getShareInboxPlugin();
   if (!plugin || typeof plugin.addListener !== 'function') return;
   try { plugin.addListener('shared', () => { drainNativeShareInbox(); }); } catch (e) {}
+  try { plugin.addListener('pasteSms', () => { openSmsInboxAndPaste(); }); } catch (e) {}
 }
 
 function refreshSmsInboxBadges() {
@@ -6487,6 +6508,12 @@ function buildSmsArchiveCard(it) {
 
   card.append(head);
   if (meta.textContent) card.append(meta);
+  if (it.narration) {
+    const n = document.createElement('div');
+    n.className = 'sms-card-meta sms-narration-line';
+    n.textContent = 'Narration: ' + it.narration;
+    card.append(n);
+  }
 
   let txnMissing = false;
   if (it.status === 'posted') {
@@ -6591,6 +6618,21 @@ function renderSmsInbox() {
     partySel.setAttribute('aria-label', it.direction === 'receipt' ? 'Received from' : 'Paid to');
     accts.append(bankSel, partySel);
 
+    const narr = document.createElement('input');
+    narr.type = 'text';
+    narr.className = 'sms-narration';
+    narr.maxLength = 200;
+    narr.placeholder = 'Narration (e.g. ' + (it.direction === 'receipt' ? 'fees for Oct audit' : 'lunch with client') + ')';
+    narr.setAttribute('aria-label', 'Narration');
+    narr.value = it.narration || '';
+    // Saved while typing, without redrawing, so tapping Post straight after still works.
+    let narrTimer = null;
+    narr.addEventListener('input', () => {
+      smsUpdateItem(it.id, { narration: narr.value });
+      clearTimeout(narrTimer);
+      narrTimer = setTimeout(smsPersistQuietly, 600);
+    });
+
     const raw = smsOriginalDetails(it);
 
     const foot = document.createElement('div');
@@ -6608,7 +6650,7 @@ function renderSmsInbox() {
     const head = document.createElement('div');
     head.className = 'sms-archive-head';
     head.append(smsStatusChip('pending'));
-    card.append(head, top, meta, accts, raw, foot);
+    card.append(head, top, meta, accts, narr, raw, foot);
     list.appendChild(card);
 
     // Edits are saved as they are made, so the inbox can be finished later.
@@ -6643,6 +6685,12 @@ function renderSmsInbox() {
   refreshSmsInboxBadges();
 }
 
+// Transaction description: the user's narration (else the party), then the bank reference.
+function smsNarrationFor(it) {
+  const own = String(it.narration || '').replace(/\s+/g, ' ').trim();
+  return [own || it.party || 'Bank SMS', it.ref ? 'Ref ' + it.ref : '', 'via SMS'].filter(Boolean).join(' · ');
+}
+
 // Posts the given inbox items (or all ready ones) as Receipt / Payment vouchers in one database save.
 async function postSmsInboxItems(ids = null) {
   if (!db) return;
@@ -6663,7 +6711,7 @@ async function postSmsInboxItems(ids = null) {
       const party = (findAccount(it.party_account) || findAccount(SMS_SUSPENSE_ACCOUNT)).name;
       const isPayment = it.direction === 'payment';
       const txnId = 'txn_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 6);
-      const desc = [it.party || 'Bank SMS', it.ref ? 'Ref ' + it.ref : '', 'via SMS'].filter(Boolean).join(' · ');
+      const desc = smsNarrationFor(it);
       db.run(`INSERT INTO daily_transactions (id, txn_date, type, debit_account, credit_account, amount, description, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [txnId, it.txn_date, it.direction, isPayment ? party : bank, isPayment ? bank : party,
@@ -6844,6 +6892,7 @@ function initSmsInboxUi() {
     lsSet('srg_sms_suspense', e.target.checked ? '1' : '0');
     renderSmsInbox();
   });
+  document.querySelectorAll('[data-paste-sms]').forEach(btn => btn.addEventListener('click', openSmsInboxAndPaste));
   document.querySelectorAll('[data-open-sms-inbox]').forEach(btn => btn.addEventListener('click', () => {
     closeSideMenu();
     openSmsInboxModal();

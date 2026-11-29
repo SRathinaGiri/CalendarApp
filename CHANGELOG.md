@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Versions follow the in-app version (`APP_VERSION` in `app.js`, `CACHE_NAME` in `sw.js`).
 
+## v1.15.0 — 2026-11-29
+
+### Quicker SMS paste, and narration for SMS entries
+- **Paste copied SMS** is now also on the Daily Receipts & Payments screen: copy a bank SMS, open Finance, tap it — the SMS inbox opens with the message added.
+- **Android app-icon shortcut:** long-press the Calendar App icon → **Paste bank SMS**. If the app is locked, it pastes right after you unlock. (Drag it to the home screen for a one-tap button.)
+- **Narration** box on every SMS card. What you type becomes the transaction's description, followed by the bank reference (e.g. "Tea and snacks for audit team · Ref 433077770001 · via SMS"); left blank, the party name is used as before. Saved as you type; shown on posted messages.
+- No new permissions: the app still reads only what you copy, share or import, so the Android app stays within Google Play's SMS policy.
+
 ## v1.14.0 — 2026-11-29
 
 ### Import bank SMS from an SMS Import / Export backup

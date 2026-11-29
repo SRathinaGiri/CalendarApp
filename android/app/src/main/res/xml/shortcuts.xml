@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: "Paste bank SMS" opens the SMS inbox and pastes the copied message. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="paste_sms"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_paste_sms"
+        android:shortcutShortLabel="@string/shortcut_paste_sms_short"
+        android:shortcutLongLabel="@string/shortcut_paste_sms_long">
+        <intent
+            android:action="com.srathinagiri.calendar.PASTE_SMS"
+            android:targetPackage="com.srathinagiri.calendar"
+            android:targetClass="com.srathinagiri.calendar.MainActivity" />
+    </shortcut>
+</shortcuts>

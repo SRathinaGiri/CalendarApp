@@ -5012,3 +5012,8 @@ input:focus, select:focus, textarea:focus {
 .sms-import-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .sms-import-actions .btn-sm { height: 34px; justify-content: center; }
 .sms-import-actions .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* v1.15.0 — narration on SMS cards, Finance-screen paste shortcut */
+.sms-card .sms-narration { height: 36px; }
+.sms-narration-line { color: var(--text-main); }
+.finance-sms-row { gap: 6px; flex-wrap: wrap; }
