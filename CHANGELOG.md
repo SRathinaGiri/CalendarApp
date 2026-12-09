@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Versions follow the in-app version (`APP_VERSION` in `app.js`, `CACHE_NAME` in `sw.js`).
 
+## v1.15.1 — 2026-12-09
+
+### SMS inbox: debit first, labelled Dr / Cr
+- On each SMS card the two account boxes now follow the voucher order used everywhere else: **Dr** line first, then **Cr**, each labelled.
+  - Payment: **Dr** Paid to / expense, **Cr** Bank / card (··1234).
+  - Receipt: **Dr** Bank / card (··1234), **Cr** Received from / income.
+- If Payment/Receipt is not chosen yet, the boxes show without Dr/Cr until it is. Posting is unchanged.
+
 ## v1.15.0 — 2026-11-29
 
 ### Quicker SMS paste, and narration for SMS entries

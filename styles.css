@@ -5017,3 +5017,18 @@ input:focus, select:focus, textarea:focus {
 .sms-card .sms-narration { height: 36px; }
 .sms-narration-line { color: var(--text-main); }
 .finance-sms-row { gap: 6px; flex-wrap: wrap; }
+
+/* v1.15.1 — SMS card accounts: debit line first, labelled Dr / Cr */
+.sms-acct-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sms-acct-cap { font-size: 0.72rem; color: var(--text-muted); }
+.sms-drcr {
+  display: inline-block;
+  min-width: 24px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-align: center;
+}
+.sms-drcr.dr { color: #f43f5e; background: rgba(244, 63, 94, 0.14); }
+.sms-drcr.cr { color: #10b981; background: rgba(16, 185, 129, 0.14); }

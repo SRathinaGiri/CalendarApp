@@ -131,7 +131,7 @@ function dismissToast(toastEl) {
 }
 
 // Register Service Worker for Offline PWA & Lifecycle Management
-const APP_VERSION = 'v1.15.0';
+const APP_VERSION = 'v1.15.1';
 let deferredInstallPrompt = null;
 let swRegistration = null;
 let updateWaiting = false;
@@ -6616,7 +6616,32 @@ function renderSmsInbox() {
     const partySel = smsAccountSelect('sms-party', it.party_account,
       useSuspense ? `${SMS_SUSPENSE_ACCOUNT} (default)` : (it.direction === 'receipt' ? 'Received from…' : 'Paid to / expense…'), accounts);
     partySel.setAttribute('aria-label', it.direction === 'receipt' ? 'Received from' : 'Paid to');
-    accts.append(bankSel, partySel);
+    // Debit line first, then credit, as in every other voucher:
+    //   Payment: Dr party / expense, Cr bank.   Receipt: Dr bank, Cr party / income.
+    const acctRow = (side, text, sel) => {
+      const row = document.createElement('label');
+      row.className = 'sms-acct-row';
+      const cap = document.createElement('span');
+      cap.className = 'sms-acct-cap';
+      if (side) {
+        const chip = document.createElement('b');
+        chip.className = 'sms-drcr ' + side.toLowerCase();
+        chip.textContent = side;
+        cap.append(chip, ' ');
+      }
+      cap.append(text);
+      row.append(cap, sel);
+      return row;
+    };
+    const bankText = it.acct_last4 ? `Bank / card (··${it.acct_last4})` : 'Bank / card';
+    if (it.direction === 'payment') {
+      accts.append(acctRow('Dr', 'Paid to / expense', partySel), acctRow('Cr', bankText, bankSel));
+    } else if (it.direction === 'receipt') {
+      accts.append(acctRow('Dr', bankText, bankSel), acctRow('Cr', 'Received from / income', partySel));
+    } else {
+      // Type not chosen yet: Dr/Cr is decided by Payment or Receipt.
+      accts.append(acctRow('', bankText, bankSel), acctRow('', 'Party / expense / income', partySel));
+    }
 
     const narr = document.createElement('input');
     narr.type = 'text';
